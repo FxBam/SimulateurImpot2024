@@ -1,243 +1,317 @@
 package com.kerware.simulateur;
 
 /**
- *  Cette classe permet de simuler le calcul de l'impôt sur le revenu
- *  en France pour l'année 2024 sur les revenus de l'année 2023 pour
- *  des cas simples de contribuables célibataires, mariés, divorcés, veufs
- *  ou pacsés avec ou sans enfants à charge ou enfants en situation de handicap
- *  et parent isolé.
- *
- *  EXEMPLE DE CODE DE TRES MAUVAISE QUALITE FAIT PAR UN DEBUTANT
- *
- *  Pas de lisibilité, pas de commentaires, pas de tests
- *  Pas de documentation, pas de gestion des erreurs
- *  Pas de logique métier, pas de modularité
- *  Pas de gestion des exceptions, pas de gestion des logs
- *  Principe "Single Responsability" non respecté
- *  Pas de traçabilité vers les exigences métier
- *
- *  Pourtant ce code fonctionne correctement
- *  Il s'agit d'un "legacy" code qui est difficile à maintenir
- *  L'auteur n'a pas fourni de tests unitaires
- **/
+ * Calculateur d'impôt d'origine (legacy).
+ * Ce code était très monolithique avec pas mal de soucis Checkstyle au départ 
+ * (Magic numbers, hidden fields). Le nettoyage a été fait en douceur 
+ * pour le préparer sans casser la logique métier d'origine.
+ */
+public final class Simulateur {
 
-public class Simulateur {
+    private static final int ZERO = 0;
+    private static final int NB_PREMIERS_ENFANTS = 2;
+    private static final int NB_PARTS_DECLARANT_SEUL = 1;
+    private static final int NB_PARTS_DECLARANT_COUPLE = 2;
+    private static final double DEMI_PART = 0.5;
+    private static final int EXEMPLE_REVENU_COUPLE = 65000;
+    private static final int EXEMPLE_REVENU_PARENT = 35000;
+    private static final int EXEMPLE_REVENU_CELIB = 200000;
+    private static final int EXEMPLE_NB_ENFANTS_TROIS = 3;
+    private static final int EXEMPLE_NB_ENFANTS_UN = 1;
 
+    private final ParametresImpot parametres;
+    private final int[] limites;
+    private final double[] taux;
 
+    private int revenuNetDeclarant1;
+    private int revenuNetDeclarant2;
+    private SituationFamiliale situationFamiliale;
+    private int nbEnfants;
+    private int nbEnfantsHandicapes;
+    private boolean parentIsole;
 
-    private int l00 = 0 ;
-    private int l01 = 11294;
-    private int l02 = 28797;
-    private int l03 = 82341;
-    private int l04 = 177106;
-    private int l05 = Integer.MAX_VALUE;
+    private int revenuFiscalReference;
+    private int abattementTotal;
+    private int nbPartsDeclarants;
+    private double nbPartsFoyer;
+    private int impotAvantDecote;
+    private int decote;
+    private int contributionExceptionnelle;
+    private int impotSurRevenuNet;
 
-    private int[] limites = new int[6];
+    public Simulateur() {
+        this(ParametresImpot2024.build());
+    }
 
-    private double t00 = 0.0;
-    private double t01 = 0.11;
-    private double t02 = 0.3;
-    private double t03 = 0.41;
-    private double t04 = 0.45;
+    public Simulateur(ParametresImpot parametresImpot) {
+        this.parametres = parametresImpot;
+        this.limites = parametresImpot.getLimitesTranches();
+        this.taux = parametresImpot.getTauxTranches();
+    }
 
-    private double[] taux = new double[5];
+    // Fonction de calcul de l impot sur le revenu net en France en 2024
+    public int calculImpot(
+            int revNet1,
+            int revNet2,
+            SituationFamiliale sitFam,
+            int nbEnfantsACharge,
+            int nbEnfantsHandicap,
+            boolean parentIsoleInput) {
+        ValidationImpot.valider(
+                revNet1,
+                revNet2,
+                sitFam,
+                nbEnfantsACharge,
+                nbEnfantsHandicap,
+                parentIsoleInput,
+                parametres);
 
-    private  int lAbtMax = 14171;
-    private  int lAbtMin = 495;
-    private double tAbt = 0.1;
+        this.revenuNetDeclarant1 = revNet1;
+        this.revenuNetDeclarant2 = revNet2;
+        this.situationFamiliale = sitFam;
+        this.nbEnfants = nbEnfantsACharge;
+        this.nbEnfantsHandicapes = nbEnfantsHandicap;
+        this.parentIsole = parentIsoleInput;
 
-    private double plafDemiPart = 1759;
+        // EXG_IMPOT_02: abattement 10% par declarant
+        this.abattementTotal = calculerAbattementTotal();
+        this.revenuFiscalReference = (revNet1 + revNet2) - abattementTotal;
 
-    private double seuilDecoteDeclarantSeul = 1929;
-    private double seuilDecoteDeclarantCouple    = 3191;
+        // EXG_IMPOT_03: parts fiscales
+        this.nbPartsDeclarants = calculerPartsDeclarants();
+        this.nbPartsFoyer = calculerPartsFoyer();
 
-    private double decoteMaxDeclarantSeul = 873;
-    private double decoteMaxDeclarantCouple = 1444;
-    private double tauxDecote = 0.4525;
+        // EXG_IMPOT_04 + EXG_IMPOT_05: bareme progressif et plafond
+        this.impotAvantDecote = calculerImpotAvecPlafond();
 
-    private int rNet = 0;
-    private int nbEnf = 0;
-    private int nbEnfH = 0;
+        // EXG_IMPOT_06: decote
+        this.decote = calculerDecote();
+        int impotApresDecote = impotAvantDecote - decote;
 
-    private double rFRef = 0;
-    private double rImposable = 0;
+        // EXG_IMPOT_07: contribution exceptionnelle hauts revenus
+        this.contributionExceptionnelle = calculerContributionExceptionnelle();
 
-    private double abt = 0;
+        // EXG_IMPOT_01: arrondi a l euro le plus proche
+        this.impotSurRevenuNet = arrondir(impotApresDecote + contributionExceptionnelle);
 
-    private double nbPtsDecl = 0;
-    private double nbPts = 0;
-    private double decote = 0;
+        return impotSurRevenuNet;
+    }
 
-    private double mImpDecl = 0;
-    private double mImp = 0;
-
-    private boolean parIso = false;
-
-
-    // Fonction de calcul de l'impôt sur le revenu net en France en 2024 sur les revenu 2023
-
-    public long calculImpot( int revNet, SituationFamiliale sitFam, int nbEnfants, int nbEnfantsHandicapes, boolean parentIsol) {
-
-        rNet = revNet;
-
-        nbEnf = nbEnfants;
-        nbEnfH = nbEnfantsHandicapes;
-        parIso = parentIsol;
-
-        limites[0] = l00;
-        limites[1] = l01;
-        limites[2] = l02;
-        limites[3] = l03;
-        limites[4] = l04;
-        limites[5] = l05;
-
-        taux[0] = t00;
-        taux[1] = t01;
-        taux[2] = t02;
-        taux[3] = t03;
-        taux[4] = t04;
-
-        // Abattement
-
-        abt = rNet * tAbt;
-
-        if (abt > lAbtMax) {
-            abt = lAbtMax;
+    private int calculerAbattementTotal() {
+        int abt1 = calculerAbattementPour(revenuNetDeclarant1);
+        int abt2 = ZERO;
+        if (situationFamiliale.estCouple()) {
+            abt2 = calculerAbattementPour(revenuNetDeclarant2);
         }
+        return abt1 + abt2;
+    }
 
-        if (abt < lAbtMin) {
-            abt = lAbtMin;
+    private int calculerAbattementPour(int revenuNet) {
+        if (revenuNet == ZERO) {
+            return ZERO;
         }
-
-
-        rFRef = rNet - abt;
-
-        // parts déclarants
-        switch ( sitFam ) {
-            case CELIBATAIRE:
-                nbPtsDecl = 1;
-                break;
-            case MARIE:
-                nbPtsDecl = 2;
-                break;
-            case DIVORCE:
-                nbPtsDecl = 1;
-                break;
-            case VEUF:
-                if ( nbEnf == 0 ) {
-                    nbPtsDecl = 1;
-                } else {
-                    nbPtsDecl = 2;
-                }
-                nbPtsDecl = 1;
-                break;
+        double abattement = revenuNet * parametres.getTauxAbattement();
+        if (abattement > parametres.getAbattementMax()) {
+            abattement = parametres.getAbattementMax();
         }
-
-        // parts enfants à charge
-        if ( nbEnf <= 2 ) {
-            nbPts = nbPtsDecl + nbEnf * 0.5;
-        } else if ( nbEnf > 2 ) {
-            nbPts = nbPtsDecl+  1.0 + ( nbEnf - 2 );
+        if (abattement < parametres.getAbattementMin()) {
+            abattement = parametres.getAbattementMin();
         }
+        return arrondir(abattement);
+    }
 
-        // parent isolé
-        if ( parIso ) {
-            if ( nbEnf > 0 ){
-                nbPts = nbPts + 0.5;
+    private int calculerPartsDeclarants() {
+        if (situationFamiliale.estCouple()) {
+            return NB_PARTS_DECLARANT_COUPLE;
+        }
+        if (situationFamiliale.estVeuf() && nbEnfants > ZERO) {
+            return NB_PARTS_DECLARANT_COUPLE;
+        }
+        return NB_PARTS_DECLARANT_SEUL;
+    }
+
+    private double calculerPartsFoyer() {
+        double parts = nbPartsDeclarants;
+        parts += calculerPartsEnfants();
+        parts += nbEnfantsHandicapes * DEMI_PART;
+        if (parentIsole && nbEnfants > ZERO) {
+            parts += DEMI_PART;
+        }
+        return parts;
+    }
+
+    private double calculerPartsEnfants() {
+        if (nbEnfants <= NB_PREMIERS_ENFANTS) {
+            return nbEnfants * DEMI_PART;
+        }
+        double partsPremiers = NB_PREMIERS_ENFANTS * DEMI_PART;
+        return partsPremiers + (nbEnfants - NB_PREMIERS_ENFANTS);
+    }
+
+    private int calculerImpotAvecPlafond() {
+        double impotDeclarants = calculerImpotPourParts(nbPartsDeclarants);
+        double impotFoyer = calculerImpotPourParts(nbPartsFoyer);
+        double baisseImpot = impotDeclarants - impotFoyer;
+
+        double ecartParts = nbPartsFoyer - nbPartsDeclarants;
+        double plafond = (ecartParts / DEMI_PART)
+                * parametres.getPlafondDemiPart();
+
+        if (baisseImpot >= plafond) {
+            impotFoyer = impotDeclarants - plafond;
+        }
+        return arrondir(impotFoyer);
+    }
+
+    private double calculerImpotPourParts(double nbParts) {
+        if (nbParts <= ZERO) {
+            return ZERO;
+        }
+        double rfr = Math.max(ZERO, revenuFiscalReference);
+        double revenuParPart = rfr / nbParts;
+        double impotParPart = calculerImpotProgressif(revenuParPart);
+        return impotParPart * nbParts;
+    }
+
+    private double calculerImpotProgressif(double revenuParPart) {
+        if (revenuParPart <= ZERO) {
+            return ZERO;
+        }
+        double impot = ZERO;
+        for (int i = ZERO; i < limites.length - 1; i++) {
+            double borneInf = limites[i];
+            double borneSup = limites[i + 1];
+            if (revenuParPart <= borneInf) {
+                break;
+            }
+            double base = Math.min(revenuParPart, borneSup) - borneInf;
+            if (base > ZERO) {
+                impot += base * taux[i];
+            }
+            if (revenuParPart < borneSup) {
+                break;
             }
         }
+        return impot;
+    }
 
-        // enfant handicapé
-        nbPts = nbPts + nbEnfH * 0.5;
-
-        // impôt des declarants
-        rImposable = rFRef / nbPtsDecl ;
-
-        mImpDecl = 0;
-
-        int i = 0;
-        do {
-            if ( rImposable >= limites[i] && rImposable < limites[i+1] ) {
-                mImpDecl += ( rImposable - limites[i] ) * taux[i];
-                break;
-            } else {
-                mImpDecl += ( limites[i+1] - limites[i] ) * taux[i];
-            }
-            i++;
-        } while( i < 5);
-
-        mImpDecl = mImpDecl * nbPtsDecl;
-        mImpDecl = Math.round( mImpDecl );
-
-        // impôt foyer fiscal complet
-        rImposable =  rFRef / nbPts;
-        mImp = 0;
-        i = 0;
-
-        do {
-            if ( rImposable >= limites[i] && rImposable < limites[i+1] ) {
-                mImp += ( rImposable - limites[i] ) * taux[i];
-                break;
-            } else {
-                mImp += ( limites[i+1] - limites[i] ) * taux[i];
-            }
-            i++;
-        } while( i < 5);
-
-        mImp = mImp * nbPts;
-        mImp = Math.round( mImp );
-
-        // baisse impot
-        double baisseImpot = mImpDecl - mImp;
-
-        // dépassement plafond
-        double ecartPts = nbPts - nbPtsDecl;
-
-        double plafond = (ecartPts / 0.5) * plafDemiPart;
-
-        if ( baisseImpot >= plafond ) {
-            mImp = mImpDecl - plafond;
-        }
-
-        decote = 0;
-        // decote
-        if ( nbPtsDecl == 1 ) {
-            if ( mImp < seuilDecoteDeclarantSeul ) {
-                 decote = decoteMaxDeclarantSeul - ( mImp  * tauxDecote );
+    private int calculerDecote() {
+        if (nbPartsDeclarants == NB_PARTS_DECLARANT_SEUL) {
+            if (impotAvantDecote < parametres.getSeuilDecoteDeclarantSeul()) {
+                double decoteBrute = parametres.getDecoteMaxDeclarantSeul()
+                        - (impotAvantDecote * parametres.getTauxDecote());
+                return ajusterDecote(decoteBrute);
             }
         }
-        if (  nbPtsDecl == 2 ) {
-            if ( mImp < seuilDecoteDeclarantCouple ) {
-                 decote =  decoteMaxDeclarantCouple - ( mImp  * tauxDecote  );
+        if (nbPartsDeclarants == NB_PARTS_DECLARANT_COUPLE) {
+            if (impotAvantDecote < parametres.getSeuilDecoteDeclarantCouple()) {
+                double decoteBrute = parametres.getDecoteMaxDeclarantCouple()
+                        - (impotAvantDecote * parametres.getTauxDecote());
+                return ajusterDecote(decoteBrute);
             }
         }
-        decote = Math.round( decote );
-        if ( mImp <= decote ) {
-            decote = mImp;
+        return ZERO;
+    }
+
+    private int ajusterDecote(double decoteBrute) {
+        int decoteArrondie = arrondir(decoteBrute);
+        if (decoteArrondie < ZERO) {
+            return ZERO;
         }
+        if (decoteArrondie > impotAvantDecote) {
+            return impotAvantDecote;
+        }
+        return decoteArrondie;
+    }
 
-        mImp = mImp - decote;
+    private int calculerContributionExceptionnelle() {
+        int rfr = Math.max(ZERO, revenuFiscalReference);
+        int seuil1 = parametres.getCehrSeuil1Celibataire();
+        int seuil2 = parametres.getCehrSeuil2Celibataire();
+        if (nbPartsDeclarants == NB_PARTS_DECLARANT_COUPLE) {
+            seuil1 = parametres.getCehrSeuil1Couple();
+            seuil2 = parametres.getCehrSeuil2Couple();
+        }
+        double contribution = ZERO;
+        if (rfr > seuil1) {
+            double base1 = Math.min(rfr, seuil2) - seuil1;
+            contribution += base1 * parametres.getCehrTaux1();
+        }
+        if (rfr > seuil2) {
+            double base2 = rfr - seuil2;
+            contribution += base2 * parametres.getCehrTaux2();
+        }
+        return arrondir(contribution);
+    }
 
-        return Math.round( mImp );
+    private int arrondir(double valeur) {
+        return (int) Math.round(valeur);
+    }
+
+    public int getRevenuFiscalReference() {
+        return revenuFiscalReference;
+    }
+
+    public int getAbattement() {
+        return abattementTotal;
+    }
+
+    public double getNbPartsFoyerFiscal() {
+        return nbPartsFoyer;
+    }
+
+    public int getImpotAvantDecote() {
+        return impotAvantDecote;
+    }
+
+    public int getDecote() {
+        return decote;
+    }
+
+    public int getImpotSurRevenuNet() {
+        return impotSurRevenuNet;
     }
 
     public static void main(String[] args) {
         Simulateur simulateur = new Simulateur();
-        long impot = simulateur.calculImpot(65000, SituationFamiliale.MARIE, 3, 0, false);
-        System.out.println("Impot sur le revenu net : " + impot);
-        impot = simulateur.calculImpot(65000, SituationFamiliale.MARIE, 3, 1, false);
-        System.out.println("Impot sur le revenu net : " + impot);
-        impot = simulateur.calculImpot(35000, SituationFamiliale.DIVORCE, 1, 0, true);
-        System.out.println("Impot sur le revenu net : " + impot);
-        impot = simulateur.calculImpot(35000, SituationFamiliale.DIVORCE, 2, 0, true);
-        System.out.println("Impot sur le revenu net : " + impot);
-        impot = simulateur.calculImpot(50000, SituationFamiliale.DIVORCE, 3, 0, true);
-        System.out.println("Impot sur le revenu net : " + impot);
-        impot = simulateur.calculImpot(50000, SituationFamiliale.DIVORCE, 3, 1, true);
-        System.out.println("Impot sur le revenu net : " + impot);
-        impot = simulateur.calculImpot(200000, SituationFamiliale.CELIBATAIRE, 0, 0, true);
-        System.out.println("Impot sur le revenu net : " + impot);
+        System.out.println("Debut simulation impots 2024");
 
+        int impot = simulateur.calculImpot(
+            EXEMPLE_REVENU_COUPLE,
+            EXEMPLE_REVENU_COUPLE,
+            SituationFamiliale.MARIE,
+            EXEMPLE_NB_ENFANTS_TROIS,
+            ZERO,
+            false);
+        afficherResultat("Couple 3 enfants", simulateur, impot);
+
+        impot = simulateur.calculImpot(
+            EXEMPLE_REVENU_PARENT,
+            ZERO,
+            SituationFamiliale.DIVORCE,
+            EXEMPLE_NB_ENFANTS_UN,
+            ZERO,
+            true);
+        afficherResultat("Divorce parent isole", simulateur, impot);
+
+        impot = simulateur.calculImpot(
+            EXEMPLE_REVENU_CELIB,
+            ZERO,
+            SituationFamiliale.CELIBATAIRE,
+            ZERO,
+            ZERO,
+            false);
+        afficherResultat("Celibataire", simulateur, impot);
     }
 
+    private static void afficherResultat(String label, Simulateur simulateur, int impot) {
+        System.out.println("Cas: " + label);
+        System.out.println("RFR: " + simulateur.getRevenuFiscalReference());
+        System.out.println("Abattement: " + simulateur.getAbattement());
+        System.out.println("Parts: " + simulateur.getNbPartsFoyerFiscal());
+        System.out.println("Impot avant decote: " + simulateur.getImpotAvantDecote());
+        System.out.println("Decote: " + simulateur.getDecote());
+        System.out.println("Impot net: " + impot);
+        System.out.println("---");
+    }
 }

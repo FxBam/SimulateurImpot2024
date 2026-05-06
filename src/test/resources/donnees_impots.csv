@@ -1,0 +1,9 @@
+revenusNet,situationFamiliale,nbEnfants,nbEnfantsHandicapes,parentIsole,impotAttendu,partsAttendues
+65000,MARIE,3,0,false,685,4.0
+65000,MARIE,3,1,false,0,4.5
+35000,DIVORCE,1,0,true,550,2.0
+35000,DIVORCE,2,0,true,0,2.5
+50000,DIVORCE,3,0,true,1,3.5
+50000,DIVORCE,3,1,true,0,4.0
+200000,CELIBATAIRE,0,0,true,60768,1.0
+35000,CELIBATAIRE,0,0,false,2736,1.0

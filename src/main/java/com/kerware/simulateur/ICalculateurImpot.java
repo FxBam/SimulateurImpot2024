@@ -2,19 +2,20 @@ package com.kerware.simulateur;
 
 public interface ICalculateurImpot {
 
-    public void setRevenusNet( int rn );
-    public void setSituationFamiliale( SituationFamiliale sf );
-    public void setNbEnfantsACharge( int nbe );
-    public void setNbEnfantsSituationHandicap( int nbesh );
-    public void setParentIsole( boolean pi );
+    void setRevenusNetDeclarant1( int rn );
+    void setRevenusNetDeclarant2( int rn );
+    void setSituationFamiliale( SituationFamiliale sf );
+    void setNbEnfantsACharge( int nbe );
+    void setNbEnfantsSituationHandicap( int nbesh );
+    void setParentIsole( boolean pi );
 
-    public void calculImpotSurRevenuNet();
+    int calculImpotSurRevenuNet();
 
-    public int getRevenuFiscalReference();
-    public int getAbattement();
-    public int getNbPartsFoyerFiscal();
-    public int getImpotAvantDecote();
-    public int getDecote();
-    public int getImpotSurRevenuNet();
+    int getRevenuFiscalReference();
+    int getAbattement();
+    double getNbPartsFoyerFiscal();
+    int getImpotAvantDecote();
+    int getDecote();
+    int getImpotSurRevenuNet();
 
 }
